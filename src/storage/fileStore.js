@@ -12,6 +12,7 @@ const {
   isDisabledSourceEntry,
   findDisabledSourcePolicy,
 } = require("../config/disabledSources");
+const { isAstonVillaJob } = require("../config/filters");
 
 const DATA_FILE = path.resolve(__dirname, "../../data/jobs.json");
 
@@ -400,6 +401,12 @@ function filterDisabledSourceJobs(jobs) {
   for (const job of Array.isArray(jobs) ? jobs : []) {
     const normalizedJob = normalizeStoredJob(job);
     if (!normalizedJob) {
+      continue;
+    }
+
+    if (isAstonVillaJob(normalizedJob)) {
+      removedCounts.set("aston_villa_aggregator", (removedCounts.get("aston_villa_aggregator") || 0) + 1);
+      removedJobs.push(normalizedJob);
       continue;
     }
 

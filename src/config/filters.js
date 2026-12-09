@@ -1,6 +1,9 @@
 const { normalizeText } = require("../connectors/utils");
 
 // US K-12 / college hiring portals. These are not football-club vacancies.
+// Aston Villa is ingested by the Job Boardly aggregator from Workday.
+const ASTON_VILLA_HOSTS = ["avfc.wd502.myworkdayjobs.com", "avfc.co.uk"];
+
 const BLOCKED_APPLY_HOSTS = [
   "schoolspring.com",
   "tedk12.com",
@@ -27,14 +30,38 @@ function hostOf(value) {
   }
 }
 
-function hostIsBlocked(value) {
+function hostMatches(value, domains) {
   const host = hostOf(value);
   if (!host) {
     return false;
   }
 
-  return BLOCKED_APPLY_HOSTS.some(
-    (domain) => host === domain || host.endsWith(`.${domain}`)
+  return domains.some((domain) => host === domain || host.endsWith(`.${domain}`));
+}
+
+function hostIsBlocked(value) {
+  return hostMatches(value, BLOCKED_APPLY_HOSTS);
+}
+
+function isAstonVillaJob(job) {
+  if (!job) {
+    return false;
+  }
+
+  const clubId = normalizeText(job.club_id).toLowerCase();
+  if (clubId === "astonvilla") {
+    return true;
+  }
+
+  const names = [job.company_name, job.club, job.name]
+    .map((value) => normalizeText(value).toLowerCase())
+    .filter(Boolean);
+  if (names.some((name) => name === "aston villa" || name.includes("aston villa"))) {
+    return true;
+  }
+
+  return [job.url, job.application_link, job.company_url, job.source_url].some((value) =>
+    hostMatches(value, ASTON_VILLA_HOSTS)
   );
 }
 
@@ -87,6 +114,10 @@ function exclusionReason(job) {
     return "empty";
   }
 
+  if (isAstonVillaJob(job)) {
+    return "aston_villa_aggregator";
+  }
+
   if (hostIsBlocked(job.application_link) || hostIsBlocked(job.url)) {
     return "school_portal";
   }
@@ -112,4 +143,5 @@ module.exports = {
   shouldExcludeJob,
   isSchoolEmployer,
   isAmericanFootballRole,
+  isAstonVillaJob,
 };

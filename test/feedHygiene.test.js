@@ -6,7 +6,7 @@ const {
   sanitizeLocation,
   findValueByLabels,
 } = require("../src/connectors/utils");
-const { shouldExcludeJob } = require("../src/config/filters");
+const { shouldExcludeJob, isAstonVillaJob } = require("../src/config/filters");
 const {
   prepareJobsForExport,
   feedPublishedAt,
@@ -90,6 +90,35 @@ test("content filter drops US school portals and American football, keeps club j
       title: "Academy Regional Scout",
       url: "https://careers.newcastleunited.com/job/1",
       application_link: "https://careers.newcastleunited.com/job/1",
+    }),
+    false
+  );
+});
+
+test("Aston Villa jobs and avfc apply links are excluded", () => {
+  assert.equal(
+    isAstonVillaJob({
+      club_id: "astonvilla",
+      company_name: "Aston Villa",
+      url: "https://avfc.wd502.myworkdayjobs.com/avfc_careers/job/London/Analyst_R1",
+      application_link: "https://avfc.wd502.myworkdayjobs.com/avfc_careers/job/London/Analyst_R1",
+    }),
+    true
+  );
+  assert.equal(
+    shouldExcludeJob({
+      company_name: "Some Other Club",
+      title: "Analyst",
+      url: "https://example.com/job/1",
+      application_link: "https://www.avfc.co.uk/careers/analyst",
+    }),
+    true
+  );
+  assert.equal(
+    isAstonVillaJob({
+      company_name: "Newcastle United",
+      url: "https://careers.newcastleunited.com/job/1",
+      application_link: "https://careers.newcastleunited.com/job/1/apply",
     }),
     false
   );
