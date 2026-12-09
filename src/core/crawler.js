@@ -17,6 +17,7 @@ const icims = require("../connectors/icims");
 const taleez = require("../connectors/taleez");
 const losc = require("../connectors/losc");
 const staderennais = require("../connectors/staderennais");
+const efl = require("../connectors/efl");
 const { normalizeJobRecord } = require("../connectors/utils");
 const { syncClubResults } = require("../storage/fileStore");
 const {
@@ -56,6 +57,7 @@ const CONNECTORS = {
   taleez,
   losc,
   staderennais,
+  efl,
 };
 
 const LANDING_PAGE_TITLES = new Set([

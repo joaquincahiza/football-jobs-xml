@@ -41,8 +41,8 @@
   {
     "club_id": "astonvilla",
     "name": "Aston Villa",
-    "source_type": "custom",
-    "source_url": "https://careers.avfc.co.uk/jobs",
+    "source_type": "workday",
+    "source_url": "https://avfc.wd502.myworkdayjobs.com/avfc_careers",
     "company_url": "https://www.avfc.co.uk/",
     "company_logo_url": ""
   },
@@ -122,7 +122,7 @@
     "club_id": "lyon",
     "name": "Olympique Lyonnais",
     "source_type": "successfactors",
-    "source_url": "https://careers.eaglefootballgroup.com/search",
+    "source_url": "https://careers.ol.fr/search",
     "company_url": "https://www.ol.fr/",
     "company_logo_url": ""
   },
@@ -195,7 +195,7 @@
     "club_id": "mls",
     "name": "MLS",
     "source_type": "icims",
-    "source_url": "https://careers-mlssoccer.icims.com/jobs/search?ss=1",
+    "source_url": "https://careers-mlssoccer.icims.com/jobs/search?ss=1&in_iframe=1",
     "company_url": "https://www.mlssoccer.com/",
     "company_logo_url": ""
   },
@@ -279,6 +279,14 @@
     "name": "Philadelphia Union",
     "source_type": "teamworkonline",
     "source_url": "https://www.teamworkonline.com/soccer-jobs/mls/philadelphia-union"
+  },
+  {
+    "club_id": "efl",
+    "name": "EFL",
+    "source_type": "efl",
+    "source_url": "https://irecruit.efl.com/vacancies/vacancy-search-results.aspx",
+    "company_url": "https://www.efl.com/",
+    "company_logo_url": ""
   }
 ]
   

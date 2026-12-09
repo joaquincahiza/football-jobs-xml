@@ -129,29 +129,6 @@ function resolveEmploymentType(vacancy) {
     .join(" ");
 }
 
-function resolveApplyUrl(club, vacancy) {
-  const applyUrl = normalizeText(vacancy.ApplyUrl || "");
-  const urlTag = normalizeText(vacancy.UrlTag || "");
-
-  if (!applyUrl && !urlTag) {
-    return "";
-  }
-
-  if (applyUrl && /^https?:\/\//i.test(applyUrl)) {
-    if (urlTag && !applyUrl.endsWith(`/${urlTag}`)) {
-      return `${applyUrl.replace(/\/+$/, "")}/${urlTag}`;
-    }
-
-    return applyUrl;
-  }
-
-  if (applyUrl) {
-    return canonicalizeUrl(club.source_url, applyUrl);
-  }
-
-  return canonicalizeUrl(club.source_url, urlTag);
-}
-
 function normalizeVacancy(club, vacancy) {
   const sourceId = normalizeText(
     vacancy.AdvertId || vacancy.advertId || vacancy.Id || vacancy.id || ""
@@ -167,7 +144,6 @@ function normalizeVacancy(club, vacancy) {
     htmlToStructuredPlainText(htmlDescription) ||
     normalizeText(vacancy.JobDescription || "");
   const jobUrl = canonicalizeUrl(club.source_url, `/job/${sourceId}`);
-  const applyUrl = resolveApplyUrl(club, vacancy);
 
   return {
     club_id: club.club_id,
@@ -184,7 +160,9 @@ function normalizeVacancy(club, vacancy) {
     html_description: htmlDescription,
     plain_text_description: plainTextDescription,
     url: jobUrl || normalizeText(club.source_url),
-    application_link: applyUrl || jobUrl || normalizeText(club.source_url),
+    // The /Apply/... token changes between crawls for the same AdvertId.
+    // The public job page does not, so it is the link the importer should see.
+    application_link: jobUrl || normalizeText(club.source_url),
     company_name: club.name,
     company_url: club.company_url || club.source_url || "",
     company_logo_url: club.company_logo_url || "",

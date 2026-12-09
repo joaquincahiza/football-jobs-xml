@@ -1,8 +1,7 @@
 const cheerio = require("cheerio");
+const { chromium } = require("playwright");
 const {
   MAX_DISCOVERY_PAGES,
-  RATE_LIMIT_MS,
-  RETRIES,
   normalizeText,
   canonicalizeUrl,
   parseDateToIso,
@@ -15,49 +14,86 @@ const {
   selectDescriptionHtml,
   findValueByLabels,
   mapArrangementFromEmploymentType,
+  withPage,
+  gotoWithRetry,
 } = require("./utils");
 
+const BROWSER_USER_AGENT =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36";
+
 const LISTING_CACHE = new Map();
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function logHttp(club, message) {
-  const clubId = normalizeText(club && club.club_id) || "unknown";
-  console.log(`[http] ${clubId} ${message}`);
-}
 
 function buildCacheKey(club, sourceId) {
   return `${normalizeText(club && club.club_id)}::${normalizeText(sourceId)}`;
 }
 
-async function requestTextWithRetry(club, url, options = {}) {
-  let lastError;
+function isBotWall(html) {
+  const head = String(html || "").slice(0, 4000).toLowerCase();
+  return (
+    head.includes("just a moment") ||
+    head.includes("attention required") ||
+    head.includes("cf-browser-verification") ||
+    head.includes("confirm you are human")
+  );
+}
 
-  for (let attempt = 0; attempt <= RETRIES; attempt += 1) {
-    try {
-      logHttp(club, `${options.method || "GET"} ${url}`);
-      const response = await fetch(url, options);
-      logHttp(club, `${response.status} ${url}`);
+async function launchBrowser() {
+  const browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext({
+    userAgent: BROWSER_USER_AGENT,
+    locale: "en-US",
+    viewport: { width: 1366, height: 900 },
+  });
+  const page = await context.newPage();
 
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
+  return {
+    browser,
+    context,
+    page,
+    close: async () => {
+      await context.close();
+      await browser.close();
+    },
+  };
+}
 
-      const text = await response.text();
-      await sleep(RATE_LIMIT_MS);
-      return text;
-    } catch (error) {
-      lastError = error;
-      logHttp(club, `ERROR ${url} -> ${error.message}`);
-      if (attempt < RETRIES) {
-        await sleep(RATE_LIMIT_MS);
-      }
+async function loadTeamworkHtml(page, url) {
+  await gotoWithRetry(page, url);
+
+  // A Cloudflare interstitial can sit on the document for a couple of seconds
+  // after navigation. Wait it out, but don't treat the previous page's title
+  // as success: the URL has to match the page we just opened.
+  const deadline = Date.now() + 8000;
+  while (Date.now() < deadline) {
+    const title = await page.title().catch(() => "");
+    const current = page.url();
+    const challenged = /just a moment|attention required|confirm you are human/i.test(title);
+    if (title && !challenged && current && !/just a moment/i.test(current)) {
+      break;
     }
+    await page.waitForTimeout(400);
   }
 
-  throw lastError || new Error("error de request text");
+  const html = await page.content();
+  if (isBotWall(html)) {
+    throw new Error("teamworkonline blocked by a bot check");
+  }
+  return html;
+}
+
+async function loadDetailHtml(url) {
+  // A second navigation in the same browser is challenged. One short-lived
+  // browser per job page is what actually returns the posting.
+  const session = await launchBrowser();
+  try {
+    return await loadTeamworkHtml(session.page, url);
+  } finally {
+    await session.close();
+  }
+}
+
+async function createSession() {
+  return launchBrowser();
 }
 
 function normalizePathname(value) {
@@ -94,16 +130,6 @@ function extractSourceIdFromTeamworkUrl(jobUrl) {
 
   const fallback = String(jobUrl || "").match(/-(\d+)(?:\/)?(?:\?|#|$)/);
   return fallback ? normalizeText(fallback[1]) : "";
-}
-
-function isTeamworkApplyUrl(url) {
-  try {
-    return /\/employment_opportunities\/\d+\/(?:applications|interest_expressions)\/new\/?$/i.test(
-      new URL(url).pathname
-    );
-  } catch {
-    return false;
-  }
 }
 
 function isTeamworkDetailUrlForClub(club, url) {
@@ -285,40 +311,6 @@ function resolveTeamworkLocation(jobPosting, $, listingCache) {
   return normalizeText(listingCache && listingCache.location);
 }
 
-function resolveTeamworkApplyLink($, jobUrl, sourceId) {
-  let applyLink = "";
-
-  $("a[href]").each((_, node) => {
-    if (applyLink) {
-      return;
-    }
-
-    const href = normalizeText($(node).attr("href"));
-    const absoluteUrl = canonicalizeUrl(jobUrl, href);
-    if (!absoluteUrl) {
-      return;
-    }
-
-    const text = normalizeText($(node).text()).toLowerCase();
-    if (text.includes("apply") || isTeamworkApplyUrl(absoluteUrl)) {
-      applyLink = absoluteUrl;
-    }
-  });
-
-  if (applyLink) {
-    return applyLink;
-  }
-
-  if (sourceId) {
-    return canonicalizeUrl(
-      jobUrl,
-      `/employment_opportunities/${sourceId}/applications/new`
-    );
-  }
-
-  return normalizeText(jobUrl);
-}
-
 function resolveArrangementFromHints(hints) {
   const normalized = hints
     .map((value) => normalizeText(value).toLowerCase())
@@ -365,12 +357,14 @@ function resolveLocationType(hints) {
   return "onsite";
 }
 
-async function discoverJobUrls(club) {
+async function discoverJobUrls(club, options = {}) {
+  return withPage(options, async (page) => {
   const queue = [club.source_url];
   const queued = new Set(queue);
   const visited = new Set();
   const jobs = new Set();
   let pages = 0;
+  let listingError = null;
 
   while (queue.length && pages < MAX_DISCOVERY_PAGES) {
     const currentUrl = queue.shift();
@@ -382,19 +376,12 @@ async function discoverJobUrls(club) {
 
     let html = "";
     try {
-      html = await requestTextWithRetry(club, currentUrl, {
-        method: "GET",
-        headers: {
-          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-          Referer: club.source_url,
-          "User-Agent":
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-        },
-      });
+      html = await loadTeamworkHtml(page, currentUrl);
     } catch (error) {
       console.warn(
         `[warn] ${club.club_id}: teamworkonline listing falló ${currentUrl} -> ${error.message}`
       );
+      listingError = error;
       visited.add(currentUrl);
       pages += 1;
       continue;
@@ -416,19 +403,43 @@ async function discoverJobUrls(club) {
     pages += 1;
   }
 
+  if (!jobs.size && listingError) {
+    throw listingError;
+  }
+
   return Array.from(jobs);
+  });
 }
 
-async function fetchJob(club, jobUrl) {
-  const html = await requestTextWithRetry(club, jobUrl, {
-    method: "GET",
-    headers: {
-      Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-      Referer: club.source_url,
-      "User-Agent":
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-    },
-  });
+async function fetchJob(club, jobUrl, options = {}) {
+  return withPage(options, async (page) => {
+  const sourceIdFromUrl = extractSourceIdFromTeamworkUrl(jobUrl);
+  const listingFallback = sourceIdFromUrl
+    ? LISTING_CACHE.get(buildCacheKey(club, sourceIdFromUrl))
+    : null;
+
+  let html = "";
+  try {
+    html = await loadDetailHtml(jobUrl);
+  } catch (error) {
+    if (listingFallback && listingFallback.title) {
+      console.warn(
+        `[warn] ${club.club_id}: teamworkonline detail falló ${jobUrl} -> ${error.message}`
+      );
+      return {
+        source_id: sourceIdFromUrl,
+        id: sourceIdFromUrl,
+        url: jobUrl,
+        application_link: jobUrl,
+        title: listingFallback.title,
+        location: listingFallback.location,
+        department: listingFallback.department,
+        arrangement: "fulltime",
+        company_name: club.name,
+      };
+    }
+    throw error;
+  }
 
   const $ = cheerio.load(html);
   const jobPosting = extractJobPostingJsonLd($);
@@ -472,7 +483,9 @@ async function fetchJob(club, jobUrl) {
     title,
     plainTextDescription.slice(0, 600),
   ]);
-  const applicationLink = resolveTeamworkApplyLink($, jobUrl, sourceId);
+  // Apply URLs on this site are not stable enough to use as the public link.
+  // The detail URL already contains the numeric posting id.
+  const applicationLink = jobUrl;
 
   return {
     source_id: sourceId,
@@ -508,9 +521,11 @@ async function fetchJob(club, jobUrl) {
       ) || club.company_logo_url || "",
     _jobPosting: jobPosting || undefined,
   };
+  });
 }
 
 module.exports = {
   discoverJobUrls,
   fetchJob,
+  createSession,
 };

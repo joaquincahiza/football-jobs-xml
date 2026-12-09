@@ -119,12 +119,54 @@ function toSingleLine(value) {
 }
 
 function sanitizeTitle(value) {
-  const title = normalizeText(value);
+  let title = normalizeText(value);
   if (!title) {
     return "";
   }
 
-  return title.replace(/^vacancies\b[\s:\-–—]*/i, "").trim();
+  title = title.replace(/^vacancies\b[\s:\-–—]*/i, "").trim();
+
+  // Boards such as Newcastle append a "New" badge to a posting for a day or
+  // two. The badge is not part of the title; when it disappears the importer
+  // treats the same vacancy as a different job.
+  title = title.replace(/\s*[\(\[]\s*new\s*[\)\]]\s*$/i, "").trim();
+  const withoutBadge = title.replace(/\s+new$/i, "").trim();
+  if (withoutBadge.length >= 3) {
+    title = withoutBadge;
+  }
+
+  return title;
+}
+
+function usefulFieldValue(value) {
+  const text = normalizeText(value)
+    .replace(/^[:\-–—|]+\s*/, "")
+    .trim();
+  if (!text || /^[:\-–—.|/]+$/.test(text)) {
+    return "";
+  }
+  return text;
+}
+
+function sanitizeLocation(value) {
+  let text = usefulFieldValue(value);
+  if (!text) {
+    return "";
+  }
+
+  text = text.replace(/^(?:job\s*)?location\s*:\s*/i, "").trim();
+  const cut = text.search(
+    /\s+(?:discipline|job\s*type|job\s*ref(?:erence)?|published|expiry\s*date|closing\s*date|duration|department|contract\s*type|hours(?:\s+of\s+work)?|posted)\s*:/i
+  );
+  if (cut > 0) {
+    text = text.slice(0, cut);
+  }
+
+  text = usefulFieldValue(text).replace(/[\s:;,\-–—|]+$/g, "").trim();
+  if (!text || /^[:\-–—.|/]+$/.test(text)) {
+    return "";
+  }
+  return text;
 }
 
 function slugify(value) {
@@ -794,7 +836,7 @@ function findValueByLabels($, labels) {
 
     const neighbor =
       $(el).next("dd").text() || $(el).next("td").text() || $(el).parent().find("td").eq(0).text();
-    value = normalizeText(neighbor);
+    value = usefulFieldValue(neighbor);
   });
 
   if (value) {
@@ -802,7 +844,7 @@ function findValueByLabels($, labels) {
   }
 
   for (const label of normalizedLabels) {
-    const pattern = new RegExp(`^${escapeRegExp(label)}\\s*:?\\s*(.+)$`, "i");
+    const pattern = new RegExp(`^${escapeRegExp(label)}\\s*:\\s*(.+)$`, "i");
 
     $("li,p,div,span").each((_, el) => {
       if (value) {
@@ -811,9 +853,11 @@ function findValueByLabels($, labels) {
 
       const text = normalizeText($(el).text());
       const match = text.match(pattern);
-      if (match) {
-        value = normalizeText(match[1]);
+      if (!match) {
+        return;
       }
+
+      value = usefulFieldValue(match[1]);
     });
 
     if (value) {
@@ -902,7 +946,7 @@ function normalizeJobRecord(club, rawJob) {
     title,
     arrangement,
     location_type: normalizeText(input.location_type || "onsite") || "onsite",
-    location: normalizeText(input.location || ""),
+    location: sanitizeLocation(input.location || ""),
     published_at: parseDateToIso(input.published_at || input.posted_on || ""),
     expires_at: parseDateToIso(input.expires_at || input.closing_date || ""),
     highlighted: false,
@@ -975,6 +1019,8 @@ module.exports = {
   normalizeMultilineText,
   toSingleLine,
   sanitizeTitle,
+  sanitizeLocation,
+  usefulFieldValue,
   slugify,
   escapeHtml,
   canonicalizeUrl,

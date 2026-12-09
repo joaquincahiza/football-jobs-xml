@@ -19,9 +19,11 @@ const {
   createSession,
 } = require("./utils");
 
-const JOB_PATH_REGEX = /^\/jobs\/[^/?#]+\/?$/i;
-const LISTING_PATH_REGEX = /^\/jobs\/?$/i;
-const JOB_LINK_IN_HTML_REGEX = /(?:https?:\/\/[^\s"'<>]+|\/jobs\/[a-z0-9][a-z0-9-]*)/gi;
+// Teamtailor serves some boards under a locale prefix (/it/jobs/...).
+const JOB_PATH_REGEX = /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?jobs\/[^/?#]+\/?$/i;
+const LISTING_PATH_REGEX = /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?jobs\/?$/i;
+const JOB_LINK_IN_HTML_REGEX =
+  /(?:https?:\/\/[^\s"'<>]+|\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?jobs\/[a-z0-9][a-z0-9-]*)/gi;
 const COOKIE_TITLE_PATTERNS = [
   /select which cookies you accept/i,
   /this website uses cookies/i,

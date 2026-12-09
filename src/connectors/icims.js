@@ -39,6 +39,9 @@ async function requestTextWithRetry(club, url, options = {}) {
       }
 
       const text = await response.text();
+      if (isBotWall(text)) {
+        throw new Error("icims blocked by a bot check");
+      }
       await sleep(RATE_LIMIT_MS);
       return text;
     } catch (error) {
@@ -51,6 +54,30 @@ async function requestTextWithRetry(club, url, options = {}) {
   }
 
   throw lastError || new Error("error de request text");
+}
+
+function withSearchFrame(url) {
+  try {
+    const parsed = new URL(url);
+    if (!parsed.hostname.endsWith("icims.com")) {
+      return url;
+    }
+    if (!parsed.searchParams.has("in_iframe")) {
+      parsed.searchParams.set("in_iframe", "1");
+    }
+    return parsed.href;
+  } catch {
+    return url;
+  }
+}
+
+function isBotWall(html) {
+  const head = String(html || "").slice(0, 4000).toLowerCase();
+  return (
+    head.includes("confirm you are human") ||
+    head.includes("just a moment") ||
+    head.includes("attention required")
+  );
 }
 
 function extractSourceIdFromIcimsUrl(value) {
@@ -132,12 +159,13 @@ function collectLinksFromHtml(baseUrl, html) {
 }
 
 async function discoverJobUrls(club) {
-  const queue = [club.source_url];
+  const queue = [withSearchFrame(club.source_url)];
   const queued = new Set(queue);
   const visited = new Set();
   const jobs = new Set();
   let pages = 0;
   let seedHost = "";
+  let listingError = null;
 
   try {
     seedHost = new URL(club.source_url).hostname;
@@ -168,6 +196,7 @@ async function discoverJobUrls(club) {
       console.warn(
         `[warn] ${club.club_id}: icims listing falló ${currentUrl} -> ${error.message}`
       );
+      listingError = error;
       visited.add(currentUrl);
       pages += 1;
       continue;
@@ -198,6 +227,10 @@ async function discoverJobUrls(club) {
     pages += 1;
   }
 
+  if (!jobs.size && listingError) {
+    throw listingError;
+  }
+
   return Array.from(jobs);
 }
 
@@ -210,33 +243,6 @@ function resolveLocationType(value) {
     return "remote";
   }
   return "onsite";
-}
-
-function resolveApplyLink($, baseUrl) {
-  let applicationLink = "";
-
-  $("a[href]").each((_, node) => {
-    if (applicationLink) {
-      return;
-    }
-
-    const href = normalizeText($(node).attr("href"));
-    const absolute = canonicalizeUrl(baseUrl, href);
-    if (!absolute) {
-      return;
-    }
-
-    const text = normalizeText($(node).text()).toLowerCase();
-    if (
-      text.includes("apply") ||
-      /\/jobs\/\d+\/.+\/job/i.test(absolute) ||
-      /icims2\.com/i.test(absolute)
-    ) {
-      applicationLink = absolute;
-    }
-  });
-
-  return applicationLink || normalizeText(baseUrl);
 }
 
 async function loadJobDetailHtml(club, jobUrl) {
@@ -319,8 +325,9 @@ async function fetchJob(club, jobUrl) {
     ),
     html_description: htmlDescription,
     plain_text_description: htmlToStructuredPlainText(htmlDescription),
-    url: normalizeText(jobUrl),
-    application_link: resolveApplyLink($, jobUrl),
+    url: canonicalizeUrl(jobUrl, jobUrl, { dropSearch: true }) || normalizeText(jobUrl),
+    application_link:
+      canonicalizeUrl(jobUrl, jobUrl, { dropSearch: true }) || normalizeText(jobUrl),
     company_name: club.name,
     company_url: club.company_url || club.source_url || "",
     company_logo_url: club.company_logo_url || "",

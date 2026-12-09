@@ -20,6 +20,8 @@ const {
   mapArrangementFromEmploymentType,
   normalizeHtmlFragment,
   createSession,
+  sanitizeLocation,
+  sanitizeTitle,
 } = require("./utils");
 
 const JOB_KEYWORD_REGEX = /(\/|^)(jobs?|careers?|position|vacanc(?:y|ies))(\/|$)/i;
@@ -34,6 +36,7 @@ const LEEDS_CLUB_ID = "leeds";
 const WOLVES_CLUB_ID = "wolves";
 const CLASSIC_FOOTBALL_SHIRTS_CLUB_ID = "classicfootballshirts";
 const THEFA_CLUB_ID = "thefa";
+const VALENCIA_CLUB_ID = "valencia";
 const LEEDS_APPLY_URL_REGEX = /^https:\/\/forms\.office\.com\//i;
 const THEFA_DETAIL_PATH_REGEX = /\/jobs\/vacancy\/.+\/(\d+)\/description\/?$/i;
 const LEEDS_CACHE = new Map();
@@ -123,6 +126,10 @@ function isClassicFootballShirtsClub(club) {
 
 function isTheFaClub(club) {
   return normalizeText(club && club.club_id).toLowerCase() === THEFA_CLUB_ID;
+}
+
+function isValenciaClub(club) {
+  return normalizeText(club && club.club_id).toLowerCase() === VALENCIA_CLUB_ID;
 }
 
 function isSharedCareersClub(club) {
@@ -284,12 +291,18 @@ function extractSharedListingMeta($, cardNode, anchorNode, slug) {
       ? anchorText
       : fallbackFromSlug;
 
+  const explicitLocation = sanitizeLocation(
+    cardNode.find(".results-job-location").first().text()
+  );
   const location =
-    findValueInSharedCardByLabels($, cardNode, [
-      "location",
-      "job location",
-      "base location",
-    ]) || "";
+    explicitLocation ||
+    sanitizeLocation(
+      findValueInSharedCardByLabels($, cardNode, [
+        "location",
+        "job location",
+        "base location",
+      ]) || ""
+    );
 
   const arrangement =
     findValueInSharedCardByLabels($, cardNode, [
@@ -472,12 +485,19 @@ async function fetchHtmlWithFallback(page, url) {
 }
 
 function extractFallbackLocation($) {
-  const byLabel = findValueByLabels($, [
-    "location",
-    "job location",
-    "base location",
-    "office location",
-  ]);
+  const explicit = sanitizeLocation($(".results-job-location").first().text());
+  if (explicit) {
+    return explicit;
+  }
+
+  const byLabel = sanitizeLocation(
+    findValueByLabels($, [
+      "location",
+      "job location",
+      "base location",
+      "office location",
+    ])
+  );
   if (byLabel) {
     return byLabel;
   }
@@ -490,8 +510,8 @@ function extractFallbackLocation($) {
 
   for (const selector of selectors) {
     const node = $(selector).first();
-    const text = normalizeText(node.text());
-    if (text) {
+    const text = sanitizeLocation(node.text());
+    if (text && text.length < 120) {
       return text;
     }
   }
@@ -2350,6 +2370,74 @@ async function fetchWolvesJob(club, jobUrl, options = {}) {
   };
 }
 
+function isValenciaJobUrl(club, url) {
+  try {
+    const parsed = new URL(url);
+    const source = new URL(club.source_url);
+    if (parsed.hostname !== source.hostname) {
+      return false;
+    }
+    const path = parsed.pathname.replace(/\/+$/, "") || "/";
+    const sourcePath = source.pathname.replace(/\/+$/, "") || "/";
+    return path !== sourcePath && path !== "/" && !path.includes("/rrhh");
+  } catch {
+    return false;
+  }
+}
+
+async function discoverValenciaJobUrls(club, options = {}) {
+  return withPage(options, async (page) => {
+    await gotoWithRetry(page, club.source_url);
+    const $ = cheerio.load(await page.content());
+    const urls = new Set();
+
+    $(".section-header__item a[href]").each((_, node) => {
+      const absolute = canonicalizeUrl(club.source_url, $(node).attr("href"));
+      if (absolute && isValenciaJobUrl(club, absolute)) {
+        urls.add(absolute.split("#")[0]);
+      }
+    });
+
+    return Array.from(urls);
+  });
+}
+
+async function fetchValenciaJob(club, jobUrl, options = {}) {
+  return withPage(options, async (page) => {
+    await gotoWithRetry(page, jobUrl);
+    const $ = cheerio.load(await page.content());
+    const sourceId = extractSourceIdFromUrl(jobUrl);
+    const title = sanitizeTitle($("h1").first().text()) || sourceId;
+    const chunks = [];
+    $(".html-content").each((_, node) => {
+      const text = normalizeText($(node).text());
+      const html = String($(node).html() || "").trim();
+      if (text.length > 40 && html) {
+        chunks.push(html);
+      }
+    });
+    const htmlDescription = chunks.join("\n");
+    const plainTextDescription = htmlToStructuredPlainText(htmlDescription);
+
+    return {
+      club_id: club.club_id,
+      source_id: sourceId,
+      id: sourceId,
+      url: jobUrl,
+      application_link: jobUrl,
+      title,
+      arrangement: "fulltime",
+      location_type: "onsite",
+      location: "Valencia, Spain",
+      html_description: htmlDescription,
+      plain_text_description: plainTextDescription,
+      company_name: club.name,
+      company_url: club.company_url || club.source_url || "",
+      company_logo_url: club.company_logo_url || "",
+    };
+  });
+}
+
 async function discoverJobUrls(club, options = {}) {
   if (isManUtdClub(club)) {
     return discoverManUtdJobUrls(club, options);
@@ -2369,6 +2457,10 @@ async function discoverJobUrls(club, options = {}) {
 
   if (isTheFaClub(club)) {
     return discoverTheFaJobUrls(club, options);
+  }
+
+  if (isValenciaClub(club)) {
+    return discoverValenciaJobUrls(club, options);
   }
 
   if (isSharedCareersClub(club)) {
@@ -2460,6 +2552,10 @@ async function fetchJob(club, jobUrl, options = {}) {
 
   if (isTheFaClub(club)) {
     return fetchTheFaJob(club, jobUrl, options);
+  }
+
+  if (isValenciaClub(club)) {
+    return fetchValenciaJob(club, jobUrl, options);
   }
 
   if (isSharedCareersClub(club)) {

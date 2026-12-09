@@ -5,6 +5,8 @@ const {
   normalizeUrlForIdentity,
   buildStableJobId,
   buildStableGuid,
+  sanitizeTitle,
+  sanitizeLocation,
 } = require("../connectors/utils");
 const {
   isDisabledSourceEntry,
@@ -64,9 +66,9 @@ function normalizeStoredJob(job) {
     guid: normalizeText(job.guid || buildStableGuid(clubIdentity, id)),
     url,
     application_link: applicationLink,
-    title: normalizeText(job.title || ""),
+    title: sanitizeTitle(job.title || "") || normalizeText(job.title || ""),
     location_type: normalizeText(job.location_type || "onsite") || "onsite",
-    location: normalizeText(job.location || ""),
+    location: sanitizeLocation(job.location || ""),
     published_at: normalizeText(job.published_at || ""),
     expires_at: normalizeText(job.expires_at || ""),
     company_name: normalizeText(job.company_name || ""),
