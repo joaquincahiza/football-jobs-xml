@@ -47,8 +47,11 @@ jobs:
           git config user.name "github-actions"
           git config user.email "actions@github.com"
 
-          # stage outputs (si existen)
-          git add public/jobs.xml data/jobs.json || true
+          # data/jobs.json is the crawl memory. Without it, a source that
+          # fails once drops out of the feed until the next successful run.
+          # jobs.xml at the repo root is the same file as public/jobs.xml so
+          # the old GitHub Pages URL is not a stale April snapshot.
+          git add -- public/jobs.xml jobs.xml data/jobs.json
 
           # no-op si no hay cambios
           if git diff --cached --quiet; then
