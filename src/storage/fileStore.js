@@ -7,6 +7,9 @@ const {
   buildStableGuid,
   sanitizeTitle,
   sanitizeLocation,
+  sanitizePlainDescription,
+  sanitizeDescriptionHtml,
+  stripTrackingParams,
 } = require("../connectors/utils");
 const {
   isDisabledSourceEntry,
@@ -41,8 +44,8 @@ function normalizeStoredJob(job) {
     return null;
   }
 
-  const url = normalizeText(job.url || "");
-  const applicationLink = normalizeText(job.application_link || url);
+  const url = stripTrackingParams(job.url || "");
+  const applicationLink = stripTrackingParams(job.application_link || url);
   const sourceId =
     normalizeText(job.source_id) ||
     buildStableJobId(job.id, url, applicationLink);
@@ -70,6 +73,8 @@ function normalizeStoredJob(job) {
     title: sanitizeTitle(job.title || "") || normalizeText(job.title || ""),
     location_type: normalizeText(job.location_type || "onsite") || "onsite",
     location: sanitizeLocation(job.location || ""),
+    html_description: sanitizeDescriptionHtml(job.html_description || ""),
+    plain_text_description: sanitizePlainDescription(job.plain_text_description || ""),
     published_at: normalizeText(job.published_at || ""),
     expires_at: normalizeText(job.expires_at || ""),
     company_name: normalizeText(job.company_name || ""),

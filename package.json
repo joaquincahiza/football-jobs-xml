@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "cheerio": "^1.0.0",
+    "pdf-parse": "^1.1.1",
     "playwright": "^1.52.0"
   }
 }

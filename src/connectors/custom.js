@@ -1,4 +1,5 @@
 const cheerio = require("cheerio");
+const pdfParse = require("pdf-parse");
 const {
   MAX_DISCOVERY_PAGES,
   withPage,
@@ -2328,6 +2329,35 @@ function findWolvesSourceIdByUrl(club, jobUrl) {
   return "";
 }
 
+async function readPdfText(url) {
+  const response = await fetch(url, {
+    headers: {
+      Accept: "application/pdf",
+      "User-Agent":
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+    },
+  });
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  const parsed = await pdfParse(Buffer.from(await response.arrayBuffer()));
+  return String(parsed.text || "");
+}
+
+function pdfTextToHtml(text) {
+  return String(text || "")
+    .split(/\n{2,}/)
+    .map((paragraph) => paragraph.replace(/[ \t]+/g, " ").trim())
+    .filter(Boolean)
+    .map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`)
+    .join("\n");
+}
+
+function locationFromPdf(text) {
+  const match = String(text || "").match(/LOCATION:\s*([^\n\r]+)/i);
+  return match ? normalizeText(match[1]) : "";
+}
+
 async function fetchWolvesJob(club, jobUrl, options = {}) {
   const sourceId = findWolvesSourceIdByUrl(club, jobUrl);
   let cachedJob = sourceId
@@ -2364,9 +2394,33 @@ async function fetchWolvesJob(club, jobUrl, options = {}) {
     };
   }
 
+  let nextJob = { ...cachedJob };
+  const pdfUrl = /\.pdf(?:$|\?)/i.test(nextJob.url || "") ? nextJob.url : "";
+  if (pdfUrl) {
+    try {
+      const text = await readPdfText(pdfUrl);
+      if (normalizeText(text).length > 300) {
+        nextJob = {
+          ...nextJob,
+          html_description: pdfTextToHtml(text),
+          plain_text_description: text,
+          location: locationFromPdf(text) || nextJob.location,
+          detail_complete: true,
+        };
+      }
+    } catch (error) {
+      console.warn(`[warn] ${club.club_id}: wolves pdf falló ${pdfUrl} -> ${error.message}`);
+      if (/see description below/i.test(nextJob.plain_text_description || "")) {
+        nextJob.detail_unavailable = true;
+      }
+    }
+  } else if (/see description below/i.test(nextJob.plain_text_description || "")) {
+    nextJob.detail_unavailable = true;
+  }
+
   return {
     club_id: club.club_id,
-    ...cachedJob,
+    ...nextJob,
   };
 }
 
@@ -2431,6 +2485,7 @@ async function fetchValenciaJob(club, jobUrl, options = {}) {
       location: "Valencia, Spain",
       html_description: htmlDescription,
       plain_text_description: plainTextDescription,
+      detail_complete: true,
       company_name: club.name,
       company_url: club.company_url || club.source_url || "",
       company_logo_url: club.company_logo_url || "",
