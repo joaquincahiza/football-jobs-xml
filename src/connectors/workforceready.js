@@ -273,6 +273,10 @@ function mapArrangement(employeeTypeName) {
     return "";
   }
 
+  if (/\bintern(ship)?\b/.test(normalized)) {
+    return "internship";
+  }
+
   if (normalized.includes("part")) {
     return "parttime";
   }
@@ -390,6 +394,22 @@ function normalizeCandidateUrl(club, value) {
   return normalizeText(absolute || text);
 }
 
+function buildShowJobUrl(club, sourceId) {
+  const parsed = parseUrlSafe(club && club.source_url);
+  if (!parsed || !sourceId) {
+    return "";
+  }
+
+  parsed.hash = "";
+  parsed.search = "";
+  parsed.searchParams.set("ShowJob", sourceId);
+  const lang = resolveLang(club);
+  if (lang) {
+    parsed.searchParams.set("lang", lang);
+  }
+  return parsed.href;
+}
+
 function resolveJobLinks(club, requisition) {
   const publicCandidates = [
     getFirstExisting(requisition, ["job_url_public"]),
@@ -416,8 +436,12 @@ function resolveJobLinks(club, requisition) {
     .filter(Boolean);
 
   const sourceUrl = normalizeText(club.source_url || "");
-  const url = publicCandidates[0] || sourceUrl;
-  const applicationLink = applyCandidates[0] || publicCandidates[0] || sourceUrl;
+  const sourceId = normalizeText(
+    getFirstExisting(requisition, ["id", "requisition_id", "job_requisition_id"])
+  );
+  const showJobUrl = buildShowJobUrl(club, sourceId);
+  const url = showJobUrl || publicCandidates[0] || sourceUrl;
+  const applicationLink = showJobUrl || applyCandidates[0] || publicCandidates[0] || sourceUrl;
 
   return {
     url,
@@ -445,7 +469,7 @@ function normalizeRequisition(club, requisition, apiBase) {
       "employment_type.name",
       "employment_type",
       "job_type",
-    ])
+    ]) || title
   );
 
   const htmlDescription = buildHtmlDescription(requisition);
@@ -570,7 +594,8 @@ function extractSourceIdFromJobUrl(jobUrl) {
     }
 
     const queryId = normalizeText(
-      parsed.searchParams.get("id") ||
+      parsed.searchParams.get("ShowJob") ||
+        parsed.searchParams.get("id") ||
         parsed.searchParams.get("job") ||
         parsed.searchParams.get("jobId") ||
         ""
@@ -625,6 +650,13 @@ async function discoverJobUrls(club) {
   }
 
   return Array.from(new Set(urls));
+}
+
+async function loadRequisitionDetail(club, sourceId, apiBase, headers) {
+  const lang = resolveLang(club);
+  const detailUrl = `${String(apiBase || "").replace(/\/+$/, "")}/${encodeURIComponent(sourceId)}?lang=${encodeURIComponent(lang)}`;
+  const payload = await fetchJsonWithRetry(club, detailUrl, headers);
+  return payload && payload.job_requisition ? payload.job_requisition : payload;
 }
 
 async function fetchJob(club, jobUrl) {
@@ -700,11 +732,42 @@ async function fetchJob(club, jobUrl) {
     };
   }
 
-  const job = normalizeRequisition(club, cached.requisition, cached.apiBase || "");
+  let requisition = cached.requisition;
+  try {
+    const headers = await buildSessionHeaders(club);
+    const detail = await loadRequisitionDetail(
+      club,
+      sourceId,
+      cached.apiBase || buildApiBase(club),
+      headers
+    );
+    if (detail && typeof detail === "object") {
+      const listingDescription = String(
+        getFirstExisting(requisition, ["job_description", "description", "summary"]) || ""
+      );
+      const detailDescription = String(detail.job_description || detail.description || "");
+      requisition = {
+        ...requisition,
+        ...detail,
+        id: requisition.id || detail.id || sourceId,
+        job_description:
+          detailDescription.length > listingDescription.length
+            ? detailDescription
+            : listingDescription || detailDescription,
+      };
+    }
+  } catch (error) {
+    console.warn(
+      `[warn] ${club.club_id}: workforceready detail falló ${sourceId} -> ${error.message}`
+    );
+  }
+
+  const job = normalizeRequisition(club, requisition, cached.apiBase || "");
   if (!job) {
     throw new Error(`Requisition inválida para source_id ${sourceId}`);
   }
 
+  job.detail_complete = String(job.plain_text_description || "").length > 256;
   return job;
 }
 

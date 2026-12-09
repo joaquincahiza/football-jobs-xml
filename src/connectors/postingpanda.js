@@ -1,3 +1,4 @@
+const cheerio = require("cheerio");
 const {
   RATE_LIMIT_MS,
   RETRIES,
@@ -229,6 +230,31 @@ async function discoverJobUrls(club) {
   return Array.from(new Set(urls));
 }
 
+async function loadPageDescription(jobUrl) {
+  const response = await fetch(jobUrl, {
+    headers: {
+      Accept: "text/html",
+      "User-Agent":
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+    },
+  });
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  const html = await response.text();
+  const $ = cheerio.load(html);
+  const fragment = String(
+    $(".content-text.description").first().html() ||
+      $(".description").first().html() ||
+      ""
+  ).trim();
+  const plain = htmlToStructuredPlainText(fragment);
+  if (plain.length < 300) {
+    return null;
+  }
+  return { html: fragment, plain };
+}
+
 async function fetchJob(club, jobUrl) {
   const sourceId = extractSourceIdFromPostingPandaUrl(jobUrl);
   const key = buildCacheKey(club, sourceId);
@@ -268,9 +294,22 @@ async function fetchJob(club, jobUrl) {
     };
   }
 
+  let description = null;
+  try {
+    description = await loadPageDescription(cached.url || jobUrl);
+  } catch (error) {
+    console.warn(
+      `[warn] ${club.club_id}: postingpanda detail falló ${jobUrl} -> ${error.message}`
+    );
+  }
+
   return {
     ...cached,
     url: cached.url || normalizeText(jobUrl),
+    html_description: (description && description.html) || cached.html_description,
+    plain_text_description:
+      (description && description.plain) || cached.plain_text_description,
+    detail_complete: Boolean(description),
   };
 }
 

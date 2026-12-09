@@ -487,21 +487,41 @@ async function fetchJob(club, jobUrl, options = {}) {
       findValueByLabels($, ["employment type", "contract type", "job type"]) ||
       normalizeText(cached && cached.employment_type);
 
+    const geo = $(".jobGeoLocation").first().clone();
+    geo.find("style, script").remove();
+    const geoLocation = normalizeText(geo.text());
     const htmlDescription = normalizeHtmlFragment(
       (jobPosting && jobPosting.description) || selectDescriptionHtml($)
     );
     const plainTextDescription = htmlToStructuredPlainText(htmlDescription);
-    const applicationLink = resolveApplyLink($, jobUrl);
+    const title =
+      normalizeText(jobPosting && (jobPosting.title || jobPosting.name)) ||
+      extractDetailTitle($) ||
+      normalizeText(cached && cached.title);
+    const pageText = $("body").text();
+    if (
+      /position has been filled|this position has been filled|no longer accepting applications/i.test(
+        pageText
+      ) ||
+      (title &&
+        plainTextDescription &&
+        normalizeText(plainTextDescription).toLowerCase() === title.toLowerCase())
+    ) {
+      return null;
+    }
+
+    let applicationLink = resolveApplyLink($, jobUrl);
+    if (/talentcommunity\/apply/i.test(applicationLink)) {
+      applicationLink = canonicalizeUrl(jobUrl, jobUrl, { dropSearch: true }) || jobUrl;
+    }
 
     return {
       club_id: club.club_id,
       source_id: sourceId,
       id: sourceId,
-      title:
-        normalizeText(jobPosting && (jobPosting.title || jobPosting.name)) ||
-        extractDetailTitle($) ||
-        normalizeText(cached && cached.title),
+      title,
       location:
+        geoLocation ||
         extractLocationFromJsonLd(jobPosting) ||
         findValueByLabels($, ["location", "job location", "city"]) ||
         normalizeText(cached && cached.location),
@@ -522,8 +542,9 @@ async function fetchJob(club, jobUrl, options = {}) {
       ),
       html_description: htmlDescription,
       plain_text_description: plainTextDescription,
-      url: normalizeText(jobUrl),
+      url: canonicalizeUrl(jobUrl, jobUrl, { dropSearch: true }) || normalizeText(jobUrl),
       application_link: applicationLink,
+      detail_complete: true,
       company_name: club.name,
       company_url: club.company_url || club.source_url || "",
       company_logo_url: club.company_logo_url || "",

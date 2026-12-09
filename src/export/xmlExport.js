@@ -6,6 +6,9 @@ const {
   normalizeText,
   sanitizeTitle,
   sanitizeLocation,
+  sanitizePlainDescription,
+  sanitizeDescriptionHtml,
+  stripTrackingParams,
   extractSourceIdFromUrl,
 } = require("../connectors/utils");
 const { exclusionReason } = require("../config/filters");
@@ -154,12 +157,34 @@ function preferJob(candidate, current) {
   return candidateLength >= currentLength ? candidate : current;
 }
 
+function isUnusableStub(job) {
+  const text = normalizeText(job.plain_text_description);
+  if (text.length >= 300) {
+    return false;
+  }
+  if (job.detail_complete === true) {
+    return false;
+  }
+  if (job.detail_unavailable === true) {
+    return true;
+  }
+  return /see description below/i.test(text);
+}
+
 function prepareJob(job) {
   const title = sanitizeTitle(job.title) || normalizeText(job.title);
+  const htmlDescription = sanitizeDescriptionHtml(job.html_description || "");
+  const plainTextDescription =
+    sanitizePlainDescription(job.plain_text_description) ||
+    sanitizePlainDescription(htmlDescription);
   return {
     ...job,
     title,
     location: sanitizeLocation(job.location),
+    url: stripTrackingParams(job.url),
+    application_link: stripTrackingParams(job.application_link || job.url),
+    html_description: htmlDescription,
+    plain_text_description: plainTextDescription,
   };
 }
 
@@ -171,6 +196,10 @@ function prepareJobsForExport(jobsInput) {
 
   for (const job of jobs) {
     const prepared = prepareJob(job);
+    if (isUnusableStub(prepared)) {
+      excluded.set("short_description", (excluded.get("short_description") || 0) + 1);
+      continue;
+    }
     const reason = exclusionReason(prepared);
     if (reason) {
       excluded.set(reason, (excluded.get(reason) || 0) + 1);

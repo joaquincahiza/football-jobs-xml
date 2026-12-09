@@ -1,4 +1,5 @@
 const cheerio = require("cheerio");
+const pdfParse = require("pdf-parse");
 const {
   RATE_LIMIT_MS,
   RETRIES,
@@ -79,9 +80,12 @@ function mapArrangementFromTitle(title) {
   if (
     normalized.includes("stage") ||
     normalized.includes("intern") ||
-    normalized.includes("alternance") ||
-    normalized.includes("cdd")
+    normalized.includes("alternance")
   ) {
+    return "internship";
+  }
+
+  if (normalized.includes("cdd") || normalized.includes("contract")) {
     return "contract";
   }
 
@@ -194,11 +198,41 @@ async function fetchJob(club, jobUrl) {
     throw new Error(`No se pudo resolver job LOSC para ${jobUrl}`);
   }
 
-  return {
+  const job = {
     ...cached,
     url: normalizedUrl || cached.url,
     application_link: normalizedUrl || cached.application_link,
   };
+
+  if (/\.pdf(?:$|\?)/i.test(job.url)) {
+    try {
+      const response = await fetch(job.url, {
+        headers: { Accept: "application/pdf", "User-Agent": "Mozilla/5.0" },
+      });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      const parsed = await pdfParse(Buffer.from(await response.arrayBuffer()));
+      const text = String(parsed.text || "");
+      if (text.trim().length > 300) {
+        job.plain_text_description = text;
+        job.html_description = text
+          .split(/\n{2,}/)
+          .map((paragraph) => paragraph.replace(/\s+/g, " ").trim())
+          .filter(Boolean)
+          .map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`)
+          .join("\n");
+        job.detail_complete = true;
+      }
+    } catch (error) {
+      console.warn(`[warn] ${club.club_id}: losc pdf falló ${job.url} -> ${error.message}`);
+      job.detail_unavailable = true;
+    }
+  } else if (String(job.plain_text_description || "").trim().length < 300) {
+    job.detail_unavailable = true;
+  }
+
+  return job;
 }
 
 module.exports = {

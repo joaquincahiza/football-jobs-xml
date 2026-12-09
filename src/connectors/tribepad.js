@@ -499,9 +499,19 @@ async function fetchJob(club, jobUrl, options = {}) {
     }
 
     const aboutRole = extractSectionByHeading($, "About the role");
-    const plainTextDescription = aboutRole.plain || extractFallbackDescription($);
-    const htmlDescription =
-      aboutRole.html || `<p>${escapeHtml(plainTextDescription)}</p>`;
+    let plainTextDescription = aboutRole.plain;
+    let htmlDescription = aboutRole.html;
+    if (
+      !plainTextDescription ||
+      /skip to content|we use cookies/i.test(plainTextDescription.slice(0, 180))
+    ) {
+      $("header, nav, footer, script, style, [class*='cookie'], [id*='cookie']").remove();
+      plainTextDescription = extractFallbackDescription($);
+      htmlDescription = "";
+    }
+    if (!htmlDescription) {
+      htmlDescription = `<p>${escapeHtml(plainTextDescription)}</p>`;
+    }
 
     const safeTitle = title || `job-${sourceId}`;
     const id = sourceId;

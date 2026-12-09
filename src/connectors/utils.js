@@ -118,8 +118,104 @@ function toSingleLine(value) {
   return normalizeMultilineText(value).replace(/\n+/g, " ").trim();
 }
 
+function decodeHtmlEntities(value) {
+  let text = String(value || "");
+  for (let pass = 0; pass < 2; pass += 1) {
+    const decoded = text
+      .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+        const code = Number.parseInt(hex, 16);
+        return Number.isFinite(code) ? String.fromCodePoint(code) : _;
+      })
+      .replace(/&#(\d+);/g, (_, num) => {
+        const code = Number(num);
+        return Number.isFinite(code) ? String.fromCodePoint(code) : _;
+      })
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&amp;/gi, "&")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&quot;/gi, '"')
+      .replace(/&apos;|&#39;/gi, "'");
+    if (decoded === text) {
+      break;
+    }
+    text = decoded;
+  }
+  return text;
+}
+
+function stripCssFragments(value) {
+  return String(value || "")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+    .replace(/(?:^|\s)[#.][\w-]+(?:\s*[.#][\w-]+)*\s*\{[^}]*\}/gi, " ")
+    .replace(/\{[^}]*\bdisplay\s*:[^}]*\}/gi, " ");
+}
+
+function stripTrackingParams(value) {
+  const raw = normalizeText(value);
+  if (!raw) {
+    return "";
+  }
+
+  try {
+    const parsed = new URL(raw);
+    const drop = [];
+    for (const key of parsed.searchParams.keys()) {
+      if (/^utm_/i.test(key) || /^(fbclid|gclid|mc_cid|mc_eid)$/i.test(key)) {
+        drop.push(key);
+      }
+    }
+    for (const key of drop) {
+      parsed.searchParams.delete(key);
+    }
+    return parsed.href;
+  } catch {
+    return raw;
+  }
+}
+
+const LOCATION_COUNTRY_NAMES = {
+  AE: "United Arab Emirates",
+  AT: "Austria",
+  AU: "Australia",
+  BE: "Belgium",
+  BR: "Brazil",
+  CH: "Switzerland",
+  DE: "Germany",
+  DK: "Denmark",
+  ES: "Spain",
+  FR: "France",
+  GB: "United Kingdom",
+  IE: "Ireland",
+  IT: "Italy",
+  JP: "Japan",
+  MX: "Mexico",
+  NL: "Netherlands",
+  NO: "Norway",
+  PL: "Poland",
+  PT: "Portugal",
+  QA: "Qatar",
+  SA: "Saudi Arabia",
+  SE: "Sweden",
+  UK: "United Kingdom",
+  US: "United States",
+};
+
+function expandCountryToken(part) {
+  const token = normalizeText(part);
+  if (!token) {
+    return "";
+  }
+  const upper = token.toUpperCase();
+  if (LOCATION_COUNTRY_NAMES[upper] && upper === token.toUpperCase() && token.length === 2) {
+    return LOCATION_COUNTRY_NAMES[upper];
+  }
+  return token;
+}
+
 function sanitizeTitle(value) {
-  let title = normalizeText(value);
+  let title = normalizeText(decodeHtmlEntities(value));
   if (!title) {
     return "";
   }
@@ -149,7 +245,9 @@ function usefulFieldValue(value) {
 }
 
 function sanitizeLocation(value) {
-  let text = usefulFieldValue(value);
+  let text = stripCssFragments(decodeHtmlEntities(value));
+  text = text.replace(/<[^>]+>/g, " ");
+  text = usefulFieldValue(text);
   if (!text) {
     return "";
   }
@@ -162,11 +260,72 @@ function sanitizeLocation(value) {
     text = text.slice(0, cut);
   }
 
-  text = usefulFieldValue(text).replace(/[\s:;,\-–—|]+$/g, "").trim();
+  text = text
+    .replace(/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/gi, " ")
+    .replace(/\b\d{5}(?:-\d{4})?\b/g, " ")
+    .replace(/\b(?!19|20)\d{4}\b/g, " ");
+
+  const parts = text
+    .split(",")
+    .map((part) => expandCountryToken(part))
+    .flatMap((part) => part.split(","))
+    .map((part) => normalizeText(part))
+    .filter(Boolean);
+
+  const seen = new Set();
+  const unique = [];
+  for (const part of parts) {
+    const key = part.toLowerCase();
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    unique.push(part);
+  }
+
+  text = unique.join(", ");
   if (!text || /^[:\-–—.|/]+$/.test(text)) {
     return "";
   }
   return text;
+}
+
+function stripLeadingSiteChrome(value) {
+  let text = String(value || "");
+  const marker = text.search(/\babout the role\b/i);
+  if (
+    marker > 0 &&
+    marker < 2000 &&
+    /skip to content|we use cookies|cookie banner|working for us/i.test(text.slice(0, marker))
+  ) {
+    text = text.slice(marker).replace(/^\s*about the role\s*/i, "");
+  }
+  return text.replace(/^\s*skip to content\s*/i, "");
+}
+
+function sanitizePlainDescription(value) {
+  let text = stripCssFragments(decodeHtmlEntities(value));
+  text = text.replace(/<[^>]+>/g, " ");
+  text = stripLeadingSiteChrome(text);
+  text = text.replace(/\b\d+\s+hours?\s+ago\b/gi, " ");
+  return normalizeMultilineText(text);
+}
+
+function sanitizeDescriptionHtml(value) {
+  const raw = String(value || "").trim();
+  if (!raw) {
+    return "";
+  }
+
+  const $ = cheerio.load(`<div id="__desc__">${raw}</div>`);
+  $("#__desc__ style, #__desc__ script, #__desc__ noscript").remove();
+  $("#__desc__ [class*='cookie'], #__desc__ [id*='cookie']").remove();
+  $("#__desc__ *").each((_, el) => {
+    $(el).removeAttr("style");
+  });
+
+  const html = String($("#__desc__").html() || "").trim();
+  return stripCssFragments(html).replace(/\s{2,}/g, " ").trim();
 }
 
 function slugify(value) {
@@ -871,6 +1030,10 @@ function findValueByLabels($, labels) {
 function mapArrangementFromEmploymentType(employmentType) {
   const normalized = normalizeText(employmentType).toLowerCase();
 
+  if (/\bintern(ship)?\b|\bstage\b|\bplacement\b/.test(normalized)) {
+    return "internship";
+  }
+
   if (
     normalized.includes("contract") ||
     normalized.includes("fixed") ||
@@ -893,8 +1056,8 @@ function mapArrangementFromEmploymentType(employmentType) {
 
 function normalizeJobRecord(club, rawJob) {
   const input = rawJob || {};
-  const url = normalizeText(input.url || input.job_url || input.application_link);
-  const applicationLink = normalizeText(input.application_link || url);
+  const url = stripTrackingParams(input.url || input.job_url || input.application_link);
+  const applicationLink = stripTrackingParams(input.application_link || url);
   const sourceId = buildStableJobId(
     input.source_id ||
       extractIdentifierFromJsonLd(input._jobPosting) ||
@@ -909,18 +1072,19 @@ function normalizeJobRecord(club, rawJob) {
 
   const titleCandidate = normalizeText(input.title || input.position || "");
   const title = sanitizeTitle(titleCandidate) || titleCandidate || `job-${sourceId}`;
-  const plainTextDescription =
+  const plainTextDescription = sanitizePlainDescription(
     normalizeMultilineText(input.plain_text_description) ||
-    htmlToStructuredPlainText(input.html_description);
+      htmlToStructuredPlainText(input.html_description)
+  );
   const htmlDescription =
-    String(input.html_description || "").trim() || plainTextToHtml(plainTextDescription);
+    sanitizeDescriptionHtml(input.html_description) || plainTextToHtml(plainTextDescription);
   const employmentType = normalizeText(
     input.employment_type || input.contract_type || ""
   );
   const arrangementCandidate =
     normalizeText(input.arrangement).toLowerCase() ||
     mapArrangementFromEmploymentType(employmentType);
-  const arrangement = ["fulltime", "parttime", "casual", "contract"].includes(
+  const arrangement = ["fulltime", "parttime", "casual", "contract", "internship"].includes(
     arrangementCandidate
   )
     ? arrangementCandidate
@@ -963,6 +1127,8 @@ function normalizeJobRecord(club, rawJob) {
     ),
     source_url: normalizeText(input.source_url || club.source_url || ""),
     ats: normalizeText(input.ats || club.source_type || ""),
+    detail_complete: input.detail_complete === true,
+    detail_unavailable: input.detail_unavailable === true,
     _meta: input._meta || undefined,
   };
 }
@@ -1020,6 +1186,11 @@ module.exports = {
   toSingleLine,
   sanitizeTitle,
   sanitizeLocation,
+  sanitizePlainDescription,
+  sanitizeDescriptionHtml,
+  decodeHtmlEntities,
+  stripCssFragments,
+  stripTrackingParams,
   usefulFieldValue,
   slugify,
   escapeHtml,

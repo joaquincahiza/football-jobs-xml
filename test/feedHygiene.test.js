@@ -4,7 +4,10 @@ const cheerio = require("cheerio");
 const {
   sanitizeTitle,
   sanitizeLocation,
+  sanitizePlainDescription,
+  stripTrackingParams,
   findValueByLabels,
+  mapArrangementFromEmploymentType,
 } = require("../src/connectors/utils");
 const { shouldExcludeJob, isAstonVillaJob } = require("../src/config/filters");
 const {
@@ -21,6 +24,53 @@ test("titles drop a trailing New badge and a Vacancies prefix", () => {
   assert.equal(sanitizeTitle("NUW Hybrid Youth Scout (New)"), "NUW Hybrid Youth Scout");
   assert.equal(sanitizeTitle("Vacancies: Analyst"), "Analyst");
   assert.equal(sanitizeTitle("Newcastle United Scout"), "Newcastle United Scout");
+});
+
+test("locations drop css, postcodes, repeated parts, and country codes", () => {
+  assert.equal(
+    sanitizeLocation(
+      "Manchester, GB #job-location.job-location-inline { display: inline; }"
+    ),
+    "Manchester, United Kingdom"
+  );
+  assert.equal(
+    sanitizeLocation("Highbury House, London, N7 7AJ, GB"),
+    "Highbury House, London, United Kingdom"
+  );
+  assert.equal(
+    sanitizeLocation("Nyon, Switzerland, Nyon, 1260"),
+    "Nyon, Switzerland"
+  );
+  assert.equal(
+    sanitizeLocation("AFC Bournemouth Performance Centre, Wimborne, Wimborne, Dorset"),
+    "AFC Bournemouth Performance Centre, Wimborne, Dorset"
+  );
+  assert.equal(
+    sanitizeLocation("Chicago, IL, 60611, US"),
+    "Chicago, IL, United States"
+  );
+});
+
+test("titles decode entities and collapse whitespace", () => {
+  assert.equal(
+    sanitizeTitle("Women&apos;s Team &amp; Development   Squad"),
+    "Women's Team & Development Squad"
+  );
+  assert.equal(
+    mapArrangementFromEmploymentType("Internship"),
+    "internship"
+  );
+});
+
+test("descriptions lose css and relative times, and links lose tracking", () => {
+  assert.equal(
+    sanitizePlainDescription("Kick off 2 hours ago. <style>.x{display:inline}</style> Real duties."),
+    "Kick off . Real duties."
+  );
+  assert.equal(
+    stripTrackingParams("https://example.com/job/1?utm_source=feed&id=9"),
+    "https://example.com/job/1?id=9"
+  );
 });
 
 test("locations drop pasted vacancy metadata and empty colons", () => {
