@@ -109,6 +109,107 @@ function isAmericanFootballRole(job) {
   return false;
 }
 
+// Sports-tech boards also hire for other sports and for generic corporate roles.
+// Club vacancies are left alone; this only applies to these company ids.
+const SPORTS_TECH_CLUBS = new Set([
+  "hudl",
+  "catapult",
+  "geniussports",
+  "kitmanlabs",
+  "transferroom",
+  "statsperform",
+  "skillcorner",
+]);
+
+const OTHER_SPORT_TITLE =
+  /\b(american football|gridiron|basketball|nba|wnba|netball|ice hockey|baseball|softball|high school|college basketball|sportsbook|betting|gambling|talent community)\b/i;
+
+const GENERIC_TITLE =
+  /\b(engineers?|developers?|devops|quality assurance|\bqa\b|finance|finops|accountants?|accounting|legal|counsel|payroll|talent acquisition|marketing|\bseo\b|office assistant|office manager|designers?|inventory|order management|revenue operations|people systems|site reliability|hris|human resources)\b/i;
+
+const CONTENT_TITLE = /\b(journalists?|journaliste|pigiste|producers?|copywriters?)\b/i;
+
+const FOOTBALL_ROLE_TITLE =
+  /\b(scouts?|analysts?|performance|data collection|data scientists?|computer vision|officiating|customer success|account managers?|account executives?|business development|sales managers?|solutions consultants?|partners?|implementation)\b/i;
+
+const OTHER_SPORTS = [
+  "basketball",
+  "volleyball",
+  "ice hockey",
+  "baseball",
+  "softball",
+  "netball",
+  "rugby",
+  "american football",
+];
+
+function footballBlob(job) {
+  return `${normalizeText(job && job.title)}\n${normalizeText(
+    job && (job.plain_text_description || job.html_description)
+  )}`.replace(/american football/gi, " ");
+}
+
+function hasFootballSignal(job) {
+  const blob = footballBlob(job);
+  if (/\b(soccer|wyscout|statsbomb|futbol|fútbol)\b/i.test(blob)) {
+    return true;
+  }
+  return /\bfootball\b/i.test(blob);
+}
+
+function otherSportCount(job) {
+  const blob = footballBlob(job).toLowerCase();
+  return OTHER_SPORTS.filter((sport) => blob.includes(sport)).length;
+}
+
+function isSportsTechJob(job) {
+  return SPORTS_TECH_CLUBS.has(normalizeText(job && job.club_id).toLowerCase());
+}
+
+function sportsTechExclusionReason(job) {
+  if (!isSportsTechJob(job)) {
+    return "";
+  }
+
+  const title = normalizeText(job && job.title);
+  if (!title) {
+    return "not_football_relevant";
+  }
+
+  if (OTHER_SPORT_TITLE.test(title) && !/\b(football|soccer)\b/i.test(title)) {
+    return "not_football_relevant";
+  }
+
+  if (/\bamerican football\b/i.test(title)) {
+    return "not_football_relevant";
+  }
+
+  if (GENERIC_TITLE.test(title) && !/\b(football|soccer|scout|wyscout|statsbomb)\b/i.test(title)) {
+    return "not_football_relevant";
+  }
+
+  if (CONTENT_TITLE.test(title)) {
+    return "not_football_relevant";
+  }
+
+  if (!hasFootballSignal(job)) {
+    return "not_football_relevant";
+  }
+
+  const titleNamesFootball = /\b(football|soccer|wyscout|statsbomb)\b/i.test(
+    title.replace(/american football/gi, " ")
+  );
+  if (!titleNamesFootball && otherSportCount(job) >= 2) {
+    return "not_football_relevant";
+  }
+
+  if (!titleNamesFootball && !FOOTBALL_ROLE_TITLE.test(title) && !/\b(data|scout|performance)\b/i.test(title)) {
+    return "not_football_relevant";
+  }
+
+  return "";
+}
+
 function exclusionReason(job) {
   if (!job) {
     return "empty";
@@ -130,6 +231,11 @@ function exclusionReason(job) {
     return "american_football";
   }
 
+  const sportsTechReason = sportsTechExclusionReason(job);
+  if (sportsTechReason) {
+    return sportsTechReason;
+  }
+
   return "";
 }
 
@@ -144,4 +250,6 @@ module.exports = {
   isSchoolEmployer,
   isAmericanFootballRole,
   isAstonVillaJob,
+  sportsTechExclusionReason,
+  SPORTS_TECH_CLUBS,
 };

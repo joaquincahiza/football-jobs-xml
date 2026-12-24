@@ -279,6 +279,62 @@
     "source_url": "https://irecruit.efl.com/vacancies/vacancy-search-results.aspx",
     "company_url": "https://www.efl.com/",
     "company_logo_url": ""
+  },
+  {
+    "club_id": "hudl",
+    "name": "Hudl",
+    "source_type": "greenhouse",
+    "source_url": "https://boards-api.greenhouse.io/v1/boards/hudl/jobs",
+    "company_url": "https://www.hudl.com/",
+    "company_logo_url": ""
+  },
+  {
+    "club_id": "catapult",
+    "name": "Catapult",
+    "source_type": "greenhouse",
+    "source_url": "https://boards-api.greenhouse.io/v1/boards/catapultsports/jobs",
+    "company_url": "https://www.catapult.com/",
+    "company_logo_url": ""
+  },
+  {
+    "club_id": "geniussports",
+    "name": "Genius Sports",
+    "source_type": "greenhouse",
+    "source_url": "https://boards-api.greenhouse.io/v1/boards/geniussports/jobs",
+    "company_url": "https://www.geniussports.com/",
+    "company_logo_url": ""
+  },
+  {
+    "club_id": "kitmanlabs",
+    "name": "Kitman Labs",
+    "source_type": "lever",
+    "source_url": "https://api.lever.co/v0/postings/kitmanlabs?mode=json",
+    "company_url": "https://www.kitmanlabs.com/",
+    "company_logo_url": ""
+  },
+  {
+    "club_id": "transferroom",
+    "name": "TransferRoom",
+    "source_type": "teamtailor",
+    "source_url": "https://careers.transferroom.com/jobs",
+    "company_url": "https://www.transferroom.com/",
+    "company_logo_url": ""
+  },
+  {
+    "club_id": "statsperform",
+    "name": "Stats Perform",
+    "source_type": "teamtailor",
+    "source_url": "https://statsperform.teamtailor.com/jobs",
+    "company_url": "https://www.statsperform.com/",
+    "company_logo_url": ""
+  },
+  {
+    "club_id": "skillcorner",
+    "name": "SkillCorner",
+    "source_type": "welcomekit",
+    "source_url": "https://skillcorner.welcomekit.co/",
+    "company_url": "https://skillcorner.com/",
+    "company_logo_url": ""
   }
 ]
   
