@@ -18,6 +18,9 @@ const taleez = require("../connectors/taleez");
 const losc = require("../connectors/losc");
 const staderennais = require("../connectors/staderennais");
 const efl = require("../connectors/efl");
+const greenhouse = require("../connectors/greenhouse");
+const lever = require("../connectors/lever");
+const welcomekit = require("../connectors/welcomekit");
 const { normalizeJobRecord } = require("../connectors/utils");
 const { syncClubResults } = require("../storage/fileStore");
 const {
@@ -28,7 +31,6 @@ const {
 
 const BLOCKED_NATIVE_ATS = new Set([
   "workday",
-  "greenhouse",
   "smartrecruiters",
   "workable",
   "jazzhr",
@@ -58,6 +60,9 @@ const CONNECTORS = {
   losc,
   staderennais,
   efl,
+  greenhouse,
+  lever,
+  welcomekit,
 };
 
 const LANDING_PAGE_TITLES = new Set([

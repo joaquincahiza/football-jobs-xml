@@ -9,7 +9,10 @@ const {
   findValueByLabels,
   mapArrangementFromEmploymentType,
 } = require("../src/connectors/utils");
-const { shouldExcludeJob, isAstonVillaJob } = require("../src/config/filters");
+const { shouldExcludeJob, isAstonVillaJob, sportsTechExclusionReason } = require("../src/config/filters");
+const greenhouse = require("../src/connectors/greenhouse");
+const lever = require("../src/connectors/lever");
+const { extractJobUrls } = require("../src/connectors/welcomekit");
 const {
   prepareJobsForExport,
   feedPublishedAt,
@@ -60,6 +63,7 @@ test("titles decode entities and collapse whitespace", () => {
     mapArrangementFromEmploymentType("Internship"),
     "internship"
   );
+  assert.equal(mapArrangementFromEmploymentType("Stage"), "internship");
 });
 
 test("descriptions lose css and relative times, and links lose tracking", () => {
@@ -217,4 +221,89 @@ test("export dedupe collapses the same vacancy when only the New badge differs",
   assert.equal(prepared.jobs[0].title, "Finance Ledger Assistant ( Fixed Term)");
   assert.equal(prepared.jobs[0].location, "Newcastle upon Tyne");
   assert.equal(prepared.jobs[0].published_at, "2026-12-09T00:00:00Z");
+});
+
+test("sports-tech filter keeps football roles and drops other sports and generic jobs", () => {
+  assert.equal(
+    sportsTechExclusionReason({
+      club_id: "hudl",
+      title: "Customer Success Manager II - Italy and DACH",
+      plain_text_description: "You'll manage a portfolio of mid-market football accounts across Italy.",
+    }),
+    ""
+  );
+  assert.equal(
+    sportsTechExclusionReason({
+      club_id: "geniussports",
+      title: "Football Officiating Specialist",
+      plain_text_description: "Support football officiating operations.",
+    }),
+    ""
+  );
+  assert.equal(
+    sportsTechExclusionReason({
+      club_id: "skillcorner",
+      title: "Senior Data Scientist - Football",
+      plain_text_description: "Build football tracking models.",
+    }),
+    ""
+  );
+  assert.equal(
+    sportsTechExclusionReason({
+      club_id: "hudl",
+      title: "Customer Success Manager II - Basketball",
+      plain_text_description: "Support basketball teams.",
+    }),
+    "not_football_relevant"
+  );
+  assert.equal(
+    sportsTechExclusionReason({
+      club_id: "catapult",
+      title: "Senior Software Engineer",
+      plain_text_description: "Help football clubs explore our data.",
+    }),
+    "not_football_relevant"
+  );
+  assert.equal(
+    sportsTechExclusionReason({
+      club_id: "hudl",
+      title: "Solutions Consultant I",
+      plain_text_description: "You'll cover football, basketball and rugby clubs.",
+    }),
+    "not_football_relevant"
+  );
+  assert.equal(
+    sportsTechExclusionReason({
+      club_id: "liverpool",
+      title: "Senior Software Engineer",
+      plain_text_description: "Club engineering role.",
+    }),
+    ""
+  );
+});
+
+test("public board connectors read stable ids from listing urls", () => {
+  assert.equal(
+    greenhouse.boardTokenFromUrl("https://boards-api.greenhouse.io/v1/boards/hudl/jobs"),
+    "hudl"
+  );
+  assert.equal(
+    greenhouse.jobIdFromUrl("https://job-boards.greenhouse.io/hudl/jobs/8274728"),
+    "8274728"
+  );
+  assert.equal(
+    lever.companyFromUrl("https://api.lever.co/v0/postings/kitmanlabs?mode=json"),
+    "kitmanlabs"
+  );
+  assert.equal(
+    lever.postingIdFromUrl("https://jobs.lever.co/kitmanlabs/aced9e6c-46fd-47d3-b2e9-7900b2a7f843"),
+    "aced9e6c-46fd-47d3-b2e9-7900b2a7f843"
+  );
+  assert.deepEqual(
+    extractJobUrls(
+      '<a href="/jobs/senior-football-data-scient-ist_paris">Football</a><a href="/jobs/candidatures-spontanees">Open</a>',
+      "https://skillcorner.welcomekit.co/"
+    ),
+    ["https://skillcorner.welcomekit.co/jobs/senior-football-data-scient-ist_paris"]
+  );
 });
